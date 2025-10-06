@@ -1,0 +1,218 @@
+ <!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Absensi Kamera Siswa</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { background:#f4f6f9; padding:18px; }
+    .card { border-radius:12px; }
+    video, canvas { width:100%; border-radius:8px; background:#000; }
+    .thumb { width:56px; height:56px; object-fit:cover; border-radius:6px; }
+    .small-muted{ font-size:.85rem; color:#6c757d; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="row g-3">
+    <!-- Form + Kamera -->
+    <div class="col-12 col-lg-5">
+      <div class="card shadow-sm">
+        <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+          <h6 class="mb-0">Form Absensi Siswa (Kamera)</h6>
+          <small class="small-muted">Pastikan beri izin kamera</small>
+        </div>
+        <div class="card-body">
+          <form id="absenForm" autocomplete="off">
+            <div class="mb-2">
+              <label class="form-label">Nama Siswa</label>
+              <input id="nama" class="form-control" required>
+            </div>
+            <div class="mb-2">
+              <label class="form-label">NIS</label>
+              <input id="nis" class="form-control" required>
+            </div>
+            <div class="mb-2">
+              <label class="form-label">Kelas</label>
+              <input id="kelas" class="form-control" required>
+            </div>
+            <div class="mb-2">
+              <label class="form-label">Status</label>
+              <select id="status" class="form-select" required>
+                <option>Hadir</option>
+                <option>Izin</option>
+                <option>Sakit</option>
+                <option>Alfa</option>
+              </select>
+            </div>
+
+            <!-- Kamera -->
+            <div class="mb-2">
+              <div class="ratio ratio-4x3">
+                <video id="video" playsinline autoplay></video>
+                <canvas id="canvas" style="display:none"></canvas>
+              </div>
+              <div class="d-flex gap-2 mt-2">
+                <button type="button" id="btnSwitch" class="btn btn-outline-secondary btn-sm">Ganti Kamera</button>
+                <button type="button" id="btnCapture" class="btn btn-primary btn-sm">Ambil Foto</button>
+                <button type="button" id="btnRetake" class="btn btn-warning btn-sm" style="display:none">Ulangi</button>
+                <input id="fileFallback" type="file" accept="image/*" class="form-control form-control-sm" style="display:none">
+              </div>
+            </div>
+
+            <div class="d-flex gap-2 mt-2">
+              <button type="submit" class="btn btn-success">Simpan Absensi</button>
+              <button type="reset" class="btn btn-secondary" id="btnReset">Reset</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tabel Absensi -->
+    <div class="col-12 col-lg-7">
+      <div class="card shadow-sm">
+        <div class="card-header bg-success text-white d-flex justify-content-between align-items-center">
+          <h6 class="mb-0">Daftar Absensi Lokal</h6>
+          <span id="countBadge" class="badge bg-light text-dark">0</span>
+        </div>
+        <div class="card-body p-0">
+          <div class="table-responsive">
+            <table class="table table-hover mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>#</th>
+                  <th>Foto</th>
+                  <th>Waktu</th>
+                  <th>Nama</th>
+                  <th>NIS</th>
+                  <th>Kelas</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="absenTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- SCRIPT SEMUA DI SINI -->
+<script>
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzH8l1fV0x9s2J_gaHXn0q8SUEmy1wRUN7eI1fIr-apjXGNWz6HIS4aYomf5RgShuzgjg/exec"; // 🟡 ganti dengan URL Web App dari Apps Script
+
+let currentStream = null;
+let useFacing = 'user';
+let lastImage = null;
+
+// === Kamera ===
+async function startCamera(){
+  stopCamera();
+  try {
+    currentStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: useFacing }, audio: false });
+    video.srcObject = currentStream;
+    video.style.display = 'block';
+    fileFallback.style.display = 'none';
+  } catch(err){
+    console.warn('Kamera tidak tersedia:', err);
+    video.style.display = 'none';
+    fileFallback.style.display = 'block';
+  }
+}
+function stopCamera(){
+  if(currentStream){ currentStream.getTracks().forEach(t=>t.stop()); currentStream=null; }
+}
+function capturePhoto(){
+  const w = video.videoWidth, h = video.videoHeight;
+  if(!w || !h){ alert('Kamera belum siap.'); return; }
+  canvas.width=w; canvas.height=h;
+  const ctx = canvas.getContext('2d');
+  if(useFacing==='user'){ ctx.translate(w,0); ctx.scale(-1,1); }
+  ctx.drawImage(video,0,0,w,h);
+  lastImage = canvas.toDataURL('image/jpeg',0.85);
+  video.style.display='none'; canvas.style.display='block';
+  btnRetake.style.display='inline-block'; btnCapture.style.display='none';
+}
+function retake(){
+  lastImage=null; canvas.style.display='none'; video.style.display='block';
+  btnRetake.style.display='none'; btnCapture.style.display='inline-block';
+}
+
+// === Event Kamera ===
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const btnCapture = document.getElementById('btnCapture');
+const btnRetake = document.getElementById('btnRetake');
+const btnSwitch = document.getElementById('btnSwitch');
+const fileFallback = document.getElementById('fileFallback');
+
+btnCapture.onclick = ()=>capturePhoto();
+btnRetake.onclick = ()=>retake();
+btnSwitch.onclick = ()=>{ useFacing = useFacing==='user'?'environment':'user'; startCamera(); };
+
+(async()=>{ if(navigator.mediaDevices){ await startCamera(); } })();
+window.addEventListener('beforeunload', stopCamera);
+
+// === Simpan dan Kirim ===
+function nowStr(){
+  const d=new Date(); const p=n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function loadData(){ return JSON.parse(localStorage.getItem('absensi_siswa')||'[]'); }
+function saveData(d){ localStorage.setItem('absensi_siswa',JSON.stringify(d)); }
+function render(){
+  const arr=loadData(), body=document.getElementById('absenTableBody');
+  body.innerHTML=''; arr.forEach((r,i)=>{
+    body.innerHTML+=`
+      <tr>
+        <td>${i+1}</td>
+        <td><img src="${r.foto}" class="thumb"></td>
+        <td>${r.waktu}</td>
+        <td>${r.nama}</td>
+        <td>${r.nis}</td>
+        <td>${r.kelas}</td>
+        <td>${r.status}</td>
+      </tr>`;
+  });
+  document.getElementById('countBadge').innerText=arr.length;
+}
+render();
+
+document.getElementById('absenForm').addEventListener('submit', async(e)=>{
+  e.preventDefault();
+  const nama=document.getElementById('nama').value.trim();
+  const nis=document.getElementById('nis').value.trim();
+  const kelas=document.getElementById('kelas').value.trim();
+  const status=document.getElementById('status').value;
+  if(!lastImage){ alert('Ambil foto dulu!'); return; }
+
+  const data={ nama, nis, kelas, status, foto_base64:lastImage };
+  const waktu=nowStr();
+  const arr=loadData();
+  arr.unshift({ waktu, nama, nis, kelas, status, foto:lastImage });
+  saveData(arr);
+  render();
+
+  // Kirim ke Google Spreadsheet
+  try {
+    await fetch(SCRIPT_URL,{
+      method:'POST',
+      mode:'no-cors',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(data)
+    });
+    alert('✅ Absensi berhasil disimpan dan dikirim!');
+  }catch(err){ alert('❌ Gagal kirim ke Spreadsheet: '+err.message); }
+
+  e.target.reset();
+  retake();
+});
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
